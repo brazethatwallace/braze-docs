@@ -70,5 +70,4 @@ If you want your Braze account users to only sign in with SAML SSO, you can [res
 
 You should now be able to log in to Braze using Okta!
 
-![Braze dashboard login with Okta SSO enabled.]({% image_buster /assets/img/Okta/okta4.png %}){: style="max-width:60%"}
 
