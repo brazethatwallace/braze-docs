@@ -20,7 +20,7 @@ The Braze React Native SDK connects your iOS and Android apps to Braze: user pro
 - **In-app messages**: Default Braze UI or custom handling via subscriptions and logging APIs
 - **Content Cards**: Default feed UI, or fetch cards and build your own UI
 - **Banners**: Placement-based HTML banners, including `BrazeBannerView`
-- **Push notifications**: Permission prompts, token registration, payload listeners (see platform notes in **Native setup**)
+- **Push notifications**: Permission prompts, token registration, payload listeners (see platform notes below)
 - **Feature flags**: Refresh, read properties, log impressions
 - **Analytics**: Custom events, purchases, immediate flush
 - **SDK controls**: Enable/disable SDK, wipe local data, SDK Authentication signatures
@@ -29,7 +29,7 @@ The Braze React Native SDK connects your iOS and Android apps to Braze: user pro
 
 - **Braze account** with app API key and SDK endpoint
 - **React Native** development environment ([React Native environment setup](https://reactnative.dev/docs/set-up-your-environment))
-- **iOS**: Xcode, CocoaPods (`cd ios && pod install`)
+- **iOS**: Xcode, and either CocoaPods (`cd ios && pod install`) or Swift Package Manager (React Native 0.88 or later)
 - **Android**: Android Studio / Gradle; Kotlin Gradle plugin as required by your React Native template
 - **Push** (if used): FCM (Android) and APNs (iOS) setup per [push documentation](https://www.braze.com/docs/developer_guide/platform_integration_guides/react_native/push_notifications/)
 
@@ -49,7 +49,7 @@ npm install @braze/react-native-sdk
 
 This section shows the minimum setup required to initialize the Braze React Native SDK.
 
-1. Install the npm package (in **Installation**).
+1. Install the npm package (above).
 2. Complete **native setup** for Android and iOS (configuration, permissions, push if needed).
 3. Initialize the SDK from JavaScript and start using it:
 
@@ -73,7 +73,7 @@ Calling `Braze.initialize` again with different credentials tears down the curre
 
 ## Native setup
 
-> **Source of truth:** Step-by-step screens, Gradle/CocoaPods changes, and the full list of Android XML keys are in the [Braze React Native developer guide](https://www.braze.com/docs/developer_guide/sdk_integration/?sdktab=react%20native). The snippets in this section are minimal examples.
+> **Source of truth:** Step-by-step screens, Gradle/CocoaPods changes, and the full list of Android XML keys are in the [Braze React Native developer guide](https://www.braze.com/docs/developer_guide/sdk_integration/?sdktab=react%20native). The snippets below are minimal examples.
 
 ### Android
 
@@ -100,9 +100,35 @@ Calling `Braze.initialize` again with different credentials tears down the curre
 {% endalert %}
 ### iOS
 
+Install the SDK with CocoaPods or with Swift Package Manager. Both use the same sources and the same Braze Swift SDK version.
+
+**CocoaPods** (all supported React Native versions):
+
 ``` bash
 cd ios && pod install
 ```
+
+The pod adds the [Braze Swift SDK](https://github.com/braze-inc/braze-swift-sdk) as a Swift Package Manager dependency through the React Native `spm_dependency` CocoaPods helper.
+
+**Swift Package Manager** (React Native 0.88 or later):
+
+The package ships a `Package.swift` that React Native's Swift Package Manager autolinking picks up. From the `ios` folder of your app, run:
+
+``` bash
+npx react-native spm add --deintegrate
+```
+
+React Native requires every autolinked library to ship a `Package.swift`. Libraries without one, such as older releases of `react-native-screens`, must be updated or scaffolded with `npx react-native spm scaffold`.
+
+In both modes, `import braze_react_native_sdk` in your `AppDelegate` gives access to `BrazeReactInitializer` and `BrazeReactUtils`. Do not import the Braze headers through a bridging header in Swift Package Manager mode.
+
+#### iOS extension targets
+
+Notification Service Extensions and Notification Content Extensions are not part of the React Native package, so they cannot get the Swift SDK from it. Add the Braze Swift package to them in Xcode:
+
+1. In Xcode, choose **File > Add Package Dependencies** and enter `https://github.com/braze-inc/braze-swift-sdk`.
+2. Select the same version the SDK uses (see `brazeSwiftSDKVersion` in `Package.swift`).
+3. Link `BrazeNotificationService` to your Notification Service Extension, and `BrazePushStory` to your Notification Content Extension.
 
 Use `BrazeReactInitializer.configure` in your `AppDelegate` to register native configuration. The closures you provide are stored and applied later when `Braze.initialize(apiKey, endpoint)` is called from JavaScript.
 
@@ -257,7 +283,10 @@ Braze.requestPushPermission({
 Braze.registerPushToken(token);
 ```
 
-- **`getInitialPushPayload`**: use when the app opens from a notification to avoid RN `Linking` race conditions; requires native hooks (`BrazeReactUtils` on iOS, `BrazeReactUtils.populateInitialPushPayloadFromIntent` on Android) as described in the TypeScript doc comments and sample app.
+- **`getInitialPushPayload`**: use when the app opens from a notification to avoid RN `Linking` race conditions. It requires native setup on each platform.
+  - iOS, with the app delegate launch options: call `populateInitialPayloadFromLaunchOptions:` on `BrazeReactUtils` from `application:didFinishLaunchingWithOptions:`.
+  - iOS, with the scene life cycle: call `populateInitialPayloadFromNotificationResponse:` on `BrazeReactUtils` from `scene:willConnectToSession:options:`.
+  - Android: call `BrazeReactUtils.populateInitialPushPayloadFromIntent` from `MainActivity.onCreate()`.
 - **`Braze.addListener(Braze.Events.PUSH_NOTIFICATION_EVENT, ...)`** is **Android-only** per the public typings.
 
 ### Feature flags
@@ -295,7 +324,7 @@ Braze.enableSDK();
 
 **`disableSDK()`** — Stops the SDK from operating (no collection/forwarding as configured). Use for **user opt-out** toggles, **restricted modes** (compliance, kids’ settings), or **debugging** without removing the dependency.
 
-**`enableSDK()`** — Turns the SDK back on after **`disableSDK()`**. On **iOS**, re-enabling may **not** apply until the **next app launch**; verify in Braze Swift/iOS documentation before relying on immediate re-enable.
+**`enableSDK()`** — Turns the SDK back on after **`disableSDK()`**. Re-enabling takes effect immediately on both iOS and Android, without an app restart. The enabled state is kept across app launches. Re-enabling does not restore data removed by **`wipeData()`**.
 
 ---
 
@@ -348,26 +377,34 @@ useEffect(() => {
 ## Integration notes
 
 - **Expo**: use the [Braze Expo plugin](https://github.com/braze-inc/braze-expo-plugin) to avoid manual native wiring where possible.
-- **New Architecture / Turbo Modules**: supported on recent plugin versions; follow the developer guide and sample `AppDelegate` / Gradle settings if you migrate.
+- **React Native architecture**: version 25.0.0 and later requires the New Architecture (TurboModules and Fabric).
 - **Privacy (iOS)**: methods such as `updateTrackingPropertyAllowList` support privacy manifest–related configuration; see [Swift privacy manifest](https://www.braze.com/docs/developer_guide/platform_integration_guides/swift/privacy_manifest/).
-## - **Jest**: mock `react-native` native modules or the Braze Turbo module (see `__tests__/jest.setup.js` in this repo for patterns).
+## - **Jest**: mock `react-native` native modules or the Braze Turbo module. Unit tests are not published in this repository.
 
 ## Version support
 
 {% alert note %}
-This SDK has been tested with React Native version **0.85.3**.
+This SDK has been tested with React Native version **0.88.0**.
 {% endalert %}
 The following table lists supported React Native versions by Braze plugin release.
 
 | Braze plugin | React Native | New Architecture |
 |--------------|--------------|------------------|
+| 25.0.0+      | ≥ 0.82       | Required         |
 | 9.0.0+       | ≥ 0.71       | Yes              |
 | 6.0.0+       | ≥ 0.68       | Yes (≥ 0.70.0)   |
 | 2.0.0+       | ≥ 0.68       | Yes              |
 | ≤ 1.41.0     | ≤ 0.71       | No               |
 {: .reset-td-br-1 .reset-td-br-2 .reset-td-br-3 aria-label="Version support" }
 
-Also respect native SDK requirements:
+The React Native SDK also enforces the following host app deployment floors:
+
+| Braze plugin | iOS | Android |
+|--------------|-----|---------|
+| 25.0.0+      | ≥ 15.1 | ≥ API 24 |
+{: .reset-td-br-1 .reset-td-br-2 .reset-td-br-3 aria-label="Version support" }
+
+These plugin deployment floors are stricter than the requirements of the pinned native SDKs. For native SDK requirements and earlier versions, see:
 
 - [Android SDK version information](https://github.com/braze-inc/braze-android-sdk?tab=readme-ov-file#version-information)
 - [Swift SDK version information](https://github.com/braze-inc/braze-swift-sdk?tab=readme-ov-file#version-information)
@@ -392,12 +429,16 @@ npx react-native start
 
 **iOS** (from `BrazeProject`):
 
+The sample app uses Swift Package Manager.
+
 ``` bash
-cd ios && pod install && cd ..
+npx react-native spm
 npx react-native run-ios
 ```
 
-Use `RCT_NEW_ARCH_ENABLED=0 pod install` if you need the legacy architecture.
+Run `npx react-native spm` again after `yarn install` or after changing SDK sources.
+
+The New Architecture is required.
 
 **Android** (from `BrazeProject`):
 
